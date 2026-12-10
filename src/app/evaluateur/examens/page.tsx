@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import RichTextEditor from "@/components/RichTextEditor";
 import {
-  API_URL, fetchExams, createExam, uploadFiles, publishExam,
+  API_URL, qcmSelected, qcmToggle, fetchExams, createExam, uploadFiles, publishExam,
   reparseExam, deleteExam, updateExam, fetchCertifications, fetchExamCandidates, type ExamCandidate,
 } from "@/lib/api";
 
@@ -1090,15 +1090,19 @@ export default function ExamensPage() {
                         {/* Options QCM — style document avec cases à cocher */}
                         {q.type === "qcm" && q.options && q.options.length > 0 && (
                           <div className="px-8 pb-4 space-y-2">
-                            {q.options.map((opt, oi) => (
-                              <label key={oi} className={`flex items-center gap-3 py-2 px-3 rounded-lg cursor-pointer transition-all group ${selected === opt ? "bg-[#e8f5e9]" : "hover:bg-gray-50"}`}>
-                                <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${selected === opt ? "border-[#2e7d32] bg-[#2e7d32]" : "border-gray-400 group-hover:border-[#1a237e]"}`}>
-                                  {selected === opt && <div className="h-2 w-2 rounded-full bg-white" />}
+                            <p className="text-[11px] italic text-gray-500 px-3">Une ou plusieurs réponses possibles</p>
+                            {q.options.map((opt, oi) => {
+                              const isSel = qcmSelected(selected).includes(opt);
+                              return (
+                              <label key={oi} className={`flex items-center gap-3 py-2 px-3 rounded-lg cursor-pointer transition-all group ${isSel ? "bg-[#e8f5e9]" : "hover:bg-gray-50"}`}>
+                                <div className={`h-5 w-5 rounded border-2 flex items-center justify-center shrink-0 transition-all ${isSel ? "border-[#2e7d32] bg-[#2e7d32]" : "border-gray-400 group-hover:border-[#1a237e]"}`}>
+                                  {isSel && <CheckCircle2 className="h-3.5 w-3.5 text-white" />}
                                 </div>
-                                <input type="radio" name={`pq_${q.id}`} checked={selected === opt} onChange={() => setPreviewAnswers(prev => ({ ...prev, [answKey]: opt }))} className="sr-only" />
-                                <span className={`text-sm leading-snug ${selected === opt ? "font-semibold text-gray-900" : "text-gray-700"}`}>{opt}</span>
+                                <input type="checkbox" checked={isSel} onChange={() => setPreviewAnswers(prev => ({ ...prev, [answKey]: qcmToggle(prev[answKey], opt, q.options || []) }))} className="sr-only" />
+                                <span className={`text-sm leading-snug ${isSel ? "font-semibold text-gray-900" : "text-gray-700"}`}>{opt}</span>
                               </label>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
 

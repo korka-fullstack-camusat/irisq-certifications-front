@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 import { ShieldAlert, Maximize, Clock, FileText, CheckCircle2, AlertTriangle, Upload, Loader2, Play, Monitor } from "lucide-react";
-import { API_URL, uploadFiles, submitExamWithAntiCheat } from "@/lib/api";
+import { API_URL, qcmSelected, qcmToggle, uploadFiles, submitExamWithAntiCheat } from "@/lib/api";
 import RichTextEditor from "@/components/RichTextEditor";
 
 export default function AntiCheatPortal() {
@@ -704,14 +704,14 @@ export default function AntiCheatPortal() {
                                         )}
                                         {q.table_headers && q.table_activities && q.table_headers.length > 0 ? null : q.type === 'qcm' ? (
                                             <div className="space-y-2">
+                                                <p className="text-xs italic text-gray-500">Une ou plusieurs réponses possibles</p>
                                                 {q.options?.map((opt: string, i: number) => (
-                                                    <label key={i} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${answers[q.id] === opt ? 'bg-[#e8eaf6] border-[#1a237e]' : 'bg-gray-50 border-transparent hover:bg-gray-100'}`}>
+                                                    <label key={i} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${qcmSelected(answers[q.id]).includes(opt) ? 'bg-[#e8eaf6] border-[#1a237e]' : 'bg-gray-50 border-transparent hover:bg-gray-100'}`}>
                                                         <input
-                                                            type="radio"
-                                                            name={`q_${q.id}`}
+                                                            type="checkbox"
                                                             className="mt-1"
-                                                            checked={answers[q.id] === opt}
-                                                            onChange={() => setAnswers({ ...answers, [q.id]: opt })}
+                                                            checked={qcmSelected(answers[q.id]).includes(opt)}
+                                                            onChange={() => setAnswers({ ...answers, [q.id]: qcmToggle(answers[q.id], opt, q.options || []) })}
                                                         />
                                                         <span className="text-sm font-medium text-gray-800">{opt}</span>
                                                     </label>

@@ -1,5 +1,22 @@
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "https://irisq-certifications-api.onrender.com/api")
 
+// ── QCM à choix multiple ────────────────────────────────────────────────────
+// Les propositions cochées sont stockées dans la même chaîne de réponse, séparées
+// par un retour à la ligne (une proposition n'en contient jamais) : une ancienne
+// réponse à choix unique reste lisible telle quelle.
+export const QCM_SEPARATOR = "\n";
+
+export function qcmSelected(value: string | undefined | null): string[] {
+    return value ? value.split(QCM_SEPARATOR).filter(Boolean) : [];
+}
+
+/** Coche/décoche `option`, en gardant l'ordre des propositions du sujet. */
+export function qcmToggle(value: string | undefined | null, option: string, options: string[]): string {
+    const current = qcmSelected(value);
+    const next = current.includes(option) ? current.filter(o => o !== option) : [...current, option];
+    return options.filter(o => next.includes(o)).join(QCM_SEPARATOR);
+}
+
 export type Formation = {
     id: string;
     title: string;

@@ -10,7 +10,7 @@ import {
     ChevronRight, Send, X, Trophy,
 } from "lucide-react";
 import { useCandidate } from "@/lib/candidate-context";
-import { API_URL, fetchCandidateExam, fetchCandidateExams, ensureExamContent, uploadFiles, submitExamWithAntiCheat, notifyExamStart, type CandidateExam, type CandidateDossier } from "@/lib/api";
+import { API_URL, qcmSelected, qcmToggle, fetchCandidateExam, fetchCandidateExams, ensureExamContent, uploadFiles, submitExamWithAntiCheat, notifyExamStart, type CandidateExam, type CandidateDossier } from "@/lib/api";
 import RichTextEditor from "@/components/RichTextEditor";
 
 
@@ -1392,7 +1392,7 @@ export default function CandidatExamenPage() {
                                                     <div className="px-3 pb-2">
                                                         <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ backgroundColor: "#e8f5e9", border: "1px solid #a5d6a7" }}>
                                                             <CheckCircle2 className="h-3.5 w-3.5 text-green-600 shrink-0" />
-                                                            <span className="text-xs font-semibold text-green-800">{ans}</span>
+                                                            <span className="text-xs font-semibold text-green-800 whitespace-pre-wrap">{qcmSelected(ans).join("\n")}</span>
                                                         </div>
                                                         {hasJustif && <div className="mt-2 text-xs text-gray-600 bg-gray-50 rounded-lg px-3 py-2 border border-gray-100" dangerouslySetInnerHTML={{ __html: justif }} />}
                                                     </div>
@@ -1575,14 +1575,15 @@ export default function CandidatExamenPage() {
                                             {/* Options QCM */}
                                             {q.type === "qcm" && q.options && q.options.length > 0 && (
                                                 <div className="px-8 pb-3 space-y-2">
+                                                    <p className="text-[11px] italic text-gray-500 px-3">Une ou plusieurs réponses possibles</p>
                                                     {q.options.map((opt, oi) => {
-                                                        const sel = answers[q.id] === opt;
+                                                        const sel = qcmSelected(answers[q.id]).includes(opt);
                                                         return (
                                                             <label key={oi} className={`flex items-center gap-3 py-2 px-3 rounded-lg cursor-pointer transition-all group ${sel ? "bg-[#e8f5e9]" : "hover:bg-gray-50"}`}>
-                                                                <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${sel ? "border-[#2e7d32] bg-[#2e7d32]" : "border-gray-400 group-hover:border-[#1a237e]"}`}>
-                                                                    {sel && <div className="h-2 w-2 rounded-full bg-white" />}
+                                                                <div className={`h-5 w-5 rounded border-2 flex items-center justify-center shrink-0 transition-all ${sel ? "border-[#2e7d32] bg-[#2e7d32]" : "border-gray-400 group-hover:border-[#1a237e]"}`}>
+                                                                    {sel && <CheckCircle2 className="h-3.5 w-3.5 text-white" />}
                                                                 </div>
-                                                                <input type="radio" name={`q_${q.id}`} checked={sel} onChange={() => setAnswers(prev => ({ ...prev, [q.id]: opt }))} className="sr-only" />
+                                                                <input type="checkbox" checked={sel} onChange={() => setAnswers(prev => ({ ...prev, [q.id]: qcmToggle(prev[q.id], opt, q.options || []) }))} className="sr-only" />
                                                                 <span className={`text-sm leading-snug ${sel ? "font-semibold text-gray-900" : "text-gray-700"}`}>{opt}</span>
                                                             </label>
                                                         );
