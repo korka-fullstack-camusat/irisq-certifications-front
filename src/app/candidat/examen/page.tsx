@@ -1458,6 +1458,7 @@ export default function CandidatExamenPage() {
                                 // Section du début de page (pour continuité des dividers)
                                 let lastSection    = currentPage > 0 ? (questions[pageStart - 1]?.section || "") : "";
                                 let lastSubsection = currentPage > 0 ? (questions[pageStart - 1]?.subsection || "") : "";
+                                let lastContext    = currentPage > 0 ? (questions[pageStart - 1]?.context || "") : "";
 
                                 currentPageQuestions.forEach((q, localIdx) => {
                                     const idx = pageStart + localIdx;
@@ -1502,13 +1503,26 @@ export default function CandidatExamenPage() {
                                         );
                                     }
 
+                                    // ── Énoncé de l'étude de cas ("Cas N°1 : …"), une seule fois avant ses questions ──
+                                    const context = q.context || "";
+                                    if (context && context !== lastContext) {
+                                        const [ctxTitle, ...ctxBody] = context.split("\n");
+                                        items.push(
+                                            <div key={`ctx_${idx}`} className="bg-white border px-6 py-4" style={{ borderColor: "#c5cae9", backgroundColor: "#fafbff" }}>
+                                                <p className="text-sm font-black underline mb-2" style={{ color: "#1a237e" }}>{ctxTitle}</p>
+                                                {ctxBody.length > 0 && <p className="text-sm italic text-gray-700 leading-relaxed whitespace-pre-wrap">{ctxBody.join("\n")}</p>}
+                                            </div>
+                                        );
+                                    }
+                                    lastContext = context;
+
                                     // ── Carte question style Google Forms (identique à l'Aperçu) ──
                                     items.push(
                                         <div key={q.id} className="bg-white border overflow-hidden" style={{ borderColor: "#c5cae9", borderTopWidth: idx === pageStart ? "1px" : "0" }}>
                                             {/* Texte de la question */}
                                             <div className="px-6 pt-5 pb-3">
                                                 <div className="flex items-start gap-3">
-                                                    <span className="h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-black text-white shrink-0 mt-0.5" style={{ backgroundColor: filled ? "#2e7d32" : "#1a237e" }}>{idx + 1}</span>
+                                                    <span className="h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-black text-white shrink-0 mt-0.5" style={{ backgroundColor: filled ? "#2e7d32" : "#1a237e" }}>{q.number || idx + 1}</span>
                                                     <p className="text-sm font-semibold text-gray-900 leading-relaxed whitespace-pre-wrap flex-1">{q.text}</p>
                                                 </div>
                                             </div>

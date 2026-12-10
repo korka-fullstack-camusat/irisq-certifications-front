@@ -51,6 +51,7 @@ export default function ExamensPage() {
     id: string; text: string; type: string;
     options?: string[]; section?: string;
     subsection?: string; has_justification?: boolean;
+    number?: string; context?: string;
     table_html?: string; legend_html?: string;
     table_headers?: string[]; table_activities?: string[];
     parts?: Array<{ id: string; label: string; type: string }>;
@@ -1023,6 +1024,7 @@ export default function ExamensPage() {
                   const nodes: React.ReactNode[] = [];
                   let lastSection    = previewPage > 0 ? (examPreview.questions[pageStart - 1]?.section || "") : "";
                   let lastSubsection = previewPage > 0 ? (examPreview.questions[pageStart - 1]?.subsection || "") : "";
+                  let lastContext    = previewPage > 0 ? (examPreview.questions[pageStart - 1]?.context || "") : "";
 
                   pageQuestions.forEach((q, localIdx) => {
                     const i = pageStart + localIdx;
@@ -1031,7 +1033,7 @@ export default function ExamensPage() {
                     const answKey    = q.id;
                     const justKey    = `${q.id}_justif`;
                     const selected   = previewAnswers[answKey];
-                    const qNum = i + 1;
+                    const qNum = q.number || i + 1;
 
                     // ── En-tête de section (bande verte) ──
                     if (section && section !== lastSection) {
@@ -1053,6 +1055,19 @@ export default function ExamensPage() {
                         </div>
                       );
                     }
+
+                    // ── Énoncé de l'étude de cas ("Cas N°1 : …"), une seule fois avant ses questions ──
+                    const context = q.context || "";
+                    if (context && context !== lastContext) {
+                      const [ctxTitle, ...ctxBody] = context.split("\n");
+                      nodes.push(
+                        <div key={`ctx_${i}`} className="bg-white border border-t-0 px-6 py-4" style={{ borderColor: "#c5cae9", backgroundColor: "#fafbff" }}>
+                          <p className="text-sm font-black underline mb-2" style={{ color: "#1a237e" }}>{ctxTitle}</p>
+                          {ctxBody.length > 0 && <p className="text-sm italic text-gray-700 leading-relaxed whitespace-pre-wrap">{ctxBody.join("\n")}</p>}
+                        </div>
+                      );
+                    }
+                    lastContext = context;
 
                     // ── Carte question ──
                     nodes.push(

@@ -1051,6 +1051,8 @@ export interface CandidateExam {
         part?: string;
         section?: string;
         subsection?: string;
+        number?: string;            // numéro tel qu'écrit dans le document
+        context?: string;           // énoncé de l'étude de cas ("Cas N°1 : …")
         text: string;
         type: string;          // "open" | "qcm" | "compound"
         options?: string[];

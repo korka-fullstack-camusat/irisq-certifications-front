@@ -654,7 +654,14 @@ export default function AntiCheatPortal() {
                                 examData.parsed_questions.map((q: any, index: number) => (
                                     <div key={q.id} className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
                                         <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 pb-2 border-b border-gray-100">{q.part}</h3>
-                                        <p className="text-gray-900 font-medium mb-4 whitespace-pre-wrap">{q.text}</p>
+                                        {/* Énoncé de l'étude de cas, affiché avant la première question du cas */}
+                                        {q.context && q.context !== examData.parsed_questions[index - 1]?.context && (
+                                            <div className="mb-4 p-4 rounded-lg bg-indigo-50/50 border border-indigo-100">
+                                                <p className="text-sm font-black underline mb-2 text-indigo-900">{q.context.split("\n")[0]}</p>
+                                                <p className="text-sm italic text-gray-700 whitespace-pre-wrap">{q.context.split("\n").slice(1).join("\n")}</p>
+                                            </div>
+                                        )}
+                                        <p className="text-gray-900 font-medium mb-4 whitespace-pre-wrap">{q.number ? `${q.number}. ` : ""}{q.text}</p>
                                         {/* Légende Probabilité/Gravité + matrice de criticité (lecture seule) */}
                                         {q.legend_html && (
                                             <div className="mb-4" dangerouslySetInnerHTML={{ __html: q.legend_html }} />
