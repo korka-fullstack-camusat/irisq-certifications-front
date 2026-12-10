@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import {
+    API_URL,
     fetchAdminDocuments,
     createAdminDocument,
     deleteAdminDocument,
@@ -519,7 +520,7 @@ export default function DashboardDocumentsPage() {
                                             <Eye className="h-4 w-4" />
                                         </button>
                                         <a
-                                            href={`https://irisq-certifications-api.onrender.com${doc.file_url}`}
+                                            href={`${API_URL.replace(/\/api\/?$/, "")}${doc.file_url}`}
                                             target="_blank"
                                             rel="noreferrer"
                                             className="p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"

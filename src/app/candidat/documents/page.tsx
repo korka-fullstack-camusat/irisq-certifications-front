@@ -6,10 +6,11 @@ import {
     FileText, Loader2, Eye, ExternalLink, Tag, CalendarDays,
 } from "lucide-react";
 
-import { fetchAdminDocumentsPublic, type AdminDocument } from "@/lib/api";
+import { API_URL, fetchAdminDocumentsPublic, type AdminDocument } from "@/lib/api";
 import { FilePreviewModal } from "@/components/FilePreviewModal";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") || "https://irisq-certifications-api.onrender.com";
+// Vide quand l'API est servie sur la même adresse que le site ("/api") → liens relatifs
+const API_BASE = API_URL.replace(/\/api\/?$/, "");
 
 function categoryColor(cat: string): { bg: string; text: string; border: string } {
     if (cat === "Conditions de validation") return { bg: "#e8f5e9", text: "#2e7d32", border: "#c8e6c9" };
