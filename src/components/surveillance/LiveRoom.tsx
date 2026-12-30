@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertTriangle, CameraOff, CheckCircle2, Clock, Hourglass, Loader2, Maximize, User, WifiOff } from "lucide-react";
-import { fetchRoomLive, type LiveCandidate } from "@/lib/api";
-import { errorText, Modal } from "./ui";
+import { useCallback, useState } from "react";
+import { AlertTriangle, CameraOff, CheckCircle2, Clock, Hourglass, Loader2, Lock, Maximize, Play, User, Users, WifiOff } from "lucide-react";
+import { setRoomOpen, type LiveCandidate } from "@/lib/api";
+import { useRoomLive } from "@/lib/live-video";
+import { ConfirmModal, errorText, formatDateTime, Modal, RoomBadge } from "./ui";
 
 type State = "submitted" | "absent" | "offline" | "waiting" | "exam";
 
@@ -27,26 +28,33 @@ function timeLeft(s: number): string {
     return h > 0 ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`;
 }
 
-function Webcam({ c, large }: { c: LiveCandidate; large?: boolean }) {
+function LiveVideo({ stream, label }: { stream: MediaStream; label: string }) {
+    const attach = useCallback((el: HTMLVideoElement | null) => { if (el) el.srcObject = stream; }, [stream]);
+    return <video ref={attach} autoPlay playsInline muted aria-label={label} className="h-full w-full object-contain" />;
+}
+
+function Webcam({ c, stream, large }: { c: LiveCandidate; stream?: MediaStream; large?: boolean }) {
     const state = stateOf(c);
     const live = c.live;
-    const composing = state === "exam" || (state === "offline" && live?.phase === "exam");
-    const Icon = composing && live && !live.camera ? CameraOff : STATES[state].icon;
+    const here = state === "exam" || state === "waiting";
+    const Icon = here && live && !live.camera ? CameraOff : STATES[state].icon;
     return (
-        <div className="relative aspect-[4/3] bg-slate-900 flex items-center justify-center overflow-hidden">
-            {composing && live?.frame && live.camera ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={live.frame} alt={`Webcam de ${c.name}`} className={`h-full w-full object-contain ${state === "offline" ? "opacity-40 grayscale" : ""}`} />
+        <div className="relative w-full aspect-[4/3] bg-slate-900 flex items-center justify-center overflow-hidden">
+            {here && live?.camera && stream ? (
+                <LiveVideo stream={stream} label={`Webcam de ${c.name}`} />
+            ) : here && live?.camera && live.frame ? (
+                <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={live.frame} alt={`Webcam de ${c.name}`} className="h-full w-full object-contain" />
+                    <span className="absolute bottom-1.5 left-1.5 bg-black/70 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
+                        {(live.frame_ago ?? 0) > 10 ? `Image d'il y a ${live.frame_ago} s` : "Images fixes (connexion limitée)"}
+                    </span>
+                </>
             ) : (
                 <div className="flex flex-col items-center gap-2 text-slate-400 text-xs px-3 text-center">
                     <Icon className={large ? "h-12 w-12" : "h-8 w-8"} />
-                    {composing ? (live?.camera ? "Image en cours de chargement…" : "Webcam coupée") : STATES[state].label}
+                    {here ? (live?.camera ? "Connexion à la webcam…" : "Webcam éteinte") : STATES[state].label}
                 </div>
-            )}
-            {live?.frame && live.camera && live.frame_ago !== null && live.frame_ago > 15 && composing && (
-                <span className="absolute bottom-1.5 left-1.5 bg-black/70 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
-                    Image d&apos;il y a {live.frame_ago < 60 ? `${live.frame_ago} s` : `${Math.floor(live.frame_ago / 60)} min`}
-                </span>
             )}
         </div>
     );
@@ -61,43 +69,59 @@ function StateBadge({ c }: { c: LiveCandidate }) {
     );
 }
 
-export function LiveRoom({ roomId }: { roomId: string }) {
-    const [candidates, setCandidates] = useState<LiveCandidate[] | null>(null);
-    const [error, setError] = useState<string | null>(null);
+/** Session d'examen en direct. `base` : voir `pollRoomLive`. */
+export function LiveRoom({ base }: { base: string }) {
+    const { data, error, streams, refresh } = useRoomLive(base);
     const [zoomId, setZoomId] = useState<string | null>(null);
+    const [confirm, setConfirm] = useState<"open" | "close" | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [actionError, setActionError] = useState<string | null>(null);
 
-    useEffect(() => {
-        let stopped = false;
-        let timer: ReturnType<typeof setTimeout>;
-        const load = async () => {
-            // Onglet masqué : inutile de charger les images
-            if (document.visibilityState === "visible") {
-                try {
-                    const data = await fetchRoomLive(roomId);
-                    if (stopped) return;
-                    setCandidates(data.candidates);
-                    setError(null);
-                } catch (e) {
-                    if (stopped) return;
-                    setError(errorText(e));
-                }
-            }
-            timer = setTimeout(load, 3000);
-        };
-        load();
-        return () => { stopped = true; clearTimeout(timer); };
-    }, [roomId]);
-
-    if (!candidates) {
+    if (!data) {
         return error
-            ? <p role="alert" className="p-6 text-sm text-[#c62828]">{error}</p>
+            ? <p role="alert" className="bg-white rounded-2xl border border-gray-100 p-10 text-center text-sm font-semibold text-gray-700">{error}</p>
             : <div className="py-12 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-gray-400" /></div>;
     }
+
+    const { room, candidates } = data;
+    const ready = candidates.filter(c => ["waiting", "exam"].includes(stateOf(c))).length;
+
+    async function runAction() {
+        setBusy(true);
+        setActionError(null);
+        try {
+            await setRoomOpen(base, confirm === "open");
+            refresh();
+            setConfirm(null);
+        } catch (e) { setActionError(errorText(e)); }
+        finally { setBusy(false); }
+    }
+    const ask = (type: "open" | "close") => { setActionError(null); setConfirm(type); };
 
     const zoom = candidates.find(c => c.id === zoomId);
 
     return (
         <div className="space-y-4">
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-black" style={{ color: "#1a237e" }}>{room.exam_title}</h2>
+                        <RoomBadge status={room.status} />
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">{room.certification} · {formatDateTime(room.scheduled_at)}</p>
+                    <p className="text-xs text-gray-500 mt-1 inline-flex items-center gap-1"><Users className="h-3.5 w-3.5" /> {room.surveillants.map(s => s.name).join(", ")}</p>
+                </div>
+                {room.status === "open" ? (
+                    <button type="button" onClick={() => ask("close")} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold border" style={{ borderColor: "#c62828", color: "#c62828" }}>
+                        <Lock className="h-4 w-4" /> Fermer la session
+                    </button>
+                ) : (
+                    <button type="button" onClick={() => ask("open")} className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold text-white" style={{ backgroundColor: "#2e7d32" }}>
+                        <Play className="h-4 w-4" /> {room.status === "planned" ? "Ouvrir la session" : "Rouvrir la session"}
+                    </button>
+                )}
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
                 {(Object.keys(STATES) as State[]).map(k => {
                     const n = candidates.filter(c => stateOf(c) === k).length;
@@ -119,16 +143,13 @@ export function LiveRoom({ roomId }: { roomId: string }) {
                             className="flex flex-col justify-start items-stretch text-left bg-white rounded-2xl overflow-hidden border shadow-sm hover:shadow-md transition-shadow"
                             style={{ borderColor: c.live?.alert_count && composing ? "#ef9a9a" : "#e8eaf6" }}
                         >
-                            <Webcam c={c} />
+                            <Webcam c={c} stream={streams[c.id]} />
                             <div className="p-3 space-y-2">
                                 <div className="flex items-center justify-between gap-2">
                                     <p className="font-bold text-sm text-gray-800 truncate">{c.name}</p>
                                     <StateBadge c={c} />
                                 </div>
                                 <p className="text-[11px] font-mono text-gray-400">{c.public_id}</p>
-                                {!c.convoked && !c.submitted && (
-                                    <p className="text-[11px] font-bold text-[#b26a00]">Non convoqué : l&apos;examen ne lui a pas été publié</p>
-                                )}
                                 {composing && c.live && (
                                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
                                         <span>{c.live.answered}/{c.live.total} réponses</span>
@@ -148,12 +169,25 @@ export function LiveRoom({ roomId }: { roomId: string }) {
                     );
                 })}
             </div>
-            {candidates.length === 0 && <p className="text-sm text-gray-500 py-8 text-center">Aucun candidat dans cette salle.</p>}
+            {candidates.length === 0 && <p className="text-sm text-gray-500 py-8 text-center">Aucun candidat dans cette session.</p>}
+
+            {confirm && (
+                <ConfirmModal
+                    title={confirm === "open" ? "Ouvrir la session" : "Fermer la session"}
+                    danger={confirm === "close"}
+                    confirmLabel={confirm === "open" ? "Oui, ouvrir" : "Oui, fermer"}
+                    text={confirm === "open"
+                        ? `${ready} candidat(s) prêt(s) sur ${candidates.length}. Ils pourront commencer l'examen tout de suite.`
+                        : "Plus aucun candidat ne pourra commencer. Ceux qui composent déjà termineront normalement."}
+                    busy={busy} error={actionError}
+                    onClose={() => setConfirm(null)} onConfirm={runAction}
+                />
+            )}
 
             {zoom && (
                 <Modal title={zoom.name} wide onClose={() => setZoomId(null)}>
                     <div className="space-y-4">
-                        <div className="rounded-xl overflow-hidden"><Webcam c={zoom} large /></div>
+                        <div className="rounded-xl overflow-hidden"><Webcam c={zoom} stream={streams[zoom.id]} large /></div>
                         <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
                             <StateBadge c={zoom} />
                             {zoom.live?.phase === "exam" && !zoom.submitted && (

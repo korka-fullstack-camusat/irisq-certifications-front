@@ -25,6 +25,9 @@ interface CandidateCtx {
     confirmSessionLogout: () => void;
 }
 
+/** Dossier ouvert par le lien de convocation (sessionStorage). */
+export const EXAM_LINK_KEY = "irisq_exam_link";
+
 const Ctx = createContext<CandidateCtx | undefined>(undefined);
 
 export function CandidateProvider({ children }: { children: React.ReactNode }) {
@@ -43,7 +46,9 @@ export function CandidateProvider({ children }: { children: React.ReactNode }) {
         try {
             setLoading(true);
             const data = await candidateMe();
-            if ((data as any).must_change_password) {
+            // Arrivé par le lien de sa convocation : il passe l'examen d'abord
+            const byExamLink = !!sessionStorage.getItem(EXAM_LINK_KEY) && window.location.pathname.startsWith("/candidat/examen");
+            if ((data as any).must_change_password && !byExamLink) {
                 router.replace("/candidat/change-password");
                 return;
             }

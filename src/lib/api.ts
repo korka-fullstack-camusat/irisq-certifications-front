@@ -528,6 +528,8 @@ export interface ExamCandidate {
     public_id:   string;
     name:        string;
     email:       string;
+    submitted:   boolean;
+    in_session:  boolean;
 }
 
 export async function fetchExamCandidates(id: string): Promise<ExamCandidate[]> {
@@ -536,16 +538,9 @@ export async function fetchExamCandidates(id: string): Promise<ExamCandidate[]> 
     return res.json();
 }
 
-export async function publishExam(id: string, selectedIds?: string[]) {
-    const res = await apiFetch(url(`exams/${id}/publish`), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selected_response_ids: selectedIds ?? null }),
-        redirect: "follow",
-    });
-    if (!res.ok) throw new Error("Failed to publish exam");
-    return res.json();
-}
+export const publishExam = (id: string, data: {
+    selected_response_ids: string[]; surveillant_ids: string[]; scheduled_at: string | null;
+}) => apiJson<{ notified_candidates_count: number }>(`exams/${id}/publish`, "POST", data);
 
 export async function reparseExam(id: string): Promise<{ message: string; exam_content_html_length: number; parsed_questions_count: number; exam: CandidateExam }> {
     const res = await apiFetch(url(`exams/${id}/reparse`), { method: "POST", redirect: "follow" });
@@ -960,13 +955,13 @@ export async function relancerCorrecteur(id: string): Promise<{ sent: boolean; p
 }
 
 // ──────────────────────────────────────────────────────────────
-// Surveillants, salles d'examen et suivi en direct
+// Surveillants, sessions d'examen et suivi en direct
 // ──────────────────────────────────────────────────────────────
 
 export interface Surveillant {
     id: string;
     email: string;
-    full_name?: string | null;
+    full_name: string;
     is_active: boolean;
 }
 
@@ -977,31 +972,20 @@ export interface ExamRoom {
     exam_id: string;
     exam_title?: string;
     certification?: string;
-    surveillant_email: string;
-    surveillant_name: string;
+    surveillants: { id: string; name: string }[];
     scheduled_at: string;
     status: RoomStatus;
     candidate_count: number;
-}
-
-export interface RoomCandidate {
-    id: string;
-    name: string;
-    public_id?: string;
-    exam_mode?: string;
-    convoked: boolean;
 }
 
 export interface LiveCandidate {
     id: string;
     name: string;
     public_id?: string;
-    convoked: boolean;
     submitted: boolean;
     live: {
         phase: "waiting" | "exam";
         online: boolean;
-        seen_ago: number;
         answered: number;
         total: number;
         time_left: number;
@@ -1012,6 +996,16 @@ export interface LiveCandidate {
         frame: string | null;
         frame_ago: number | null;
     } | null;
+}
+
+export interface VideoOffer { response_id: string; conn_id: string; sdp: string }
+
+export interface RoomLive {
+    room: ExamRoom;
+    candidates: LiveCandidate[];
+    answers: VideoOffer[];
+    /** Nom du surveillant à qui appartient le lien */
+    me?: string;
 }
 
 async function apiJson<T>(path: string, method = "GET", body?: unknown): Promise<T> {
@@ -1030,25 +1024,23 @@ async function apiJson<T>(path: string, method = "GET", body?: unknown): Promise
 }
 
 export const fetchSurveillants = () => apiJson<Surveillant[]>("surveillants");
-export const createSurveillant = (data: { email: string; password: string; full_name?: string }) =>
+export const createSurveillant = (data: { email: string; full_name: string }) =>
     apiJson<Surveillant & { email_sent: boolean }>("surveillants", "POST", data);
 export const toggleSurveillant = (id: string) =>
     apiJson<{ id: string; is_active: boolean }>(`surveillants/${id}/toggle`, "PATCH");
 export const deleteSurveillant = (id: string) => apiJson<{ id: string }>(`surveillants/${id}`, "DELETE");
 
 export const fetchExamRooms = () => apiJson<ExamRoom[]>("exam-rooms");
-export const fetchRoomCandidates = (examId: string) =>
-    apiJson<RoomCandidate[]>(`exam-rooms/candidates?exam_id=${encodeURIComponent(examId)}`);
-export const createExamRoom = (data: {
-    exam_id: string; surveillant_email: string; scheduled_at: string; response_ids: string[];
-}) => apiJson<ExamRoom & { email_sent: boolean }>("exam-rooms", "POST", data);
-export const updateExamRoom = (id: string, data: { surveillant_email?: string; scheduled_at?: string }) =>
-    apiJson<ExamRoom & { email_sent: boolean | null }>(`exam-rooms/${id}`, "PATCH", data);
+export const updateExamRoom = (id: string, data: { surveillant_ids: string[]; scheduled_at: string }) =>
+    apiJson<ExamRoom>(`exam-rooms/${id}`, "PATCH", data);
+export const resendRoomEmails = (id: string) => apiJson<{ ok: boolean }>(`exam-rooms/${id}/notify`, "POST");
 export const deleteExamRoom = (id: string) => apiJson<{ id: string }>(`exam-rooms/${id}`, "DELETE");
-export const openExamRoom = (id: string) => apiJson<ExamRoom>(`exam-rooms/${id}/open`, "POST");
-export const closeExamRoom = (id: string) => apiJson<ExamRoom>(`exam-rooms/${id}/close`, "POST");
-export const fetchRoomLive = (id: string) =>
-    apiJson<{ room: ExamRoom; candidates: LiveCandidate[] }>(`exam-rooms/${id}/live`);
+
+/** `base` : "exam-rooms/<id>" (évaluateur) ou "surveillance/<lien>" (surveillant, sans connexion). */
+export const pollRoomLive = (base: string, data: { viewer_id: string; connected: string[]; offers: VideoOffer[] }) =>
+    apiJson<RoomLive>(`${base}/live`, "POST", data);
+export const setRoomOpen = (base: string, open: boolean) =>
+    apiJson<ExamRoom>(`${base}/${open ? "open" : "close"}`, "POST");
 
 // ──────────────────────────────────────────────────────────────
 // Partage de copies (evaluateur → plateforme externe)
@@ -1151,7 +1143,7 @@ export interface CandidateRoom {
 
 export interface CandidateExam {
     _id: string;
-    /** Salle surveillée du candidat ; null = accès libre. Sujet masqué tant qu'elle n'est pas ouverte. */
+    /** Session du candidat ; null = accès libre. Sujet masqué tant qu'elle n'est pas ouverte. */
     room?: CandidateRoom | null;
     certification?: string;
     title?: string;
@@ -1239,20 +1231,28 @@ export async function notifyExamStart(): Promise<void> {
     } catch { /* silencieux — la notification est non-bloquante */ }
 }
 
-/** Signal régulier envoyé au surveillant (présence, avancement, image webcam). */
+export interface ExamLiveReply {
+    room: CandidateRoom | null;
+    active: boolean;
+    frame: boolean;
+    offers: { viewer_id: string; conn_id: string; sdp: string }[];
+}
+
+/** Signal régulier du candidat pendant une session d'examen (présence, avancement, vidéo). */
 export async function sendExamLive(data: {
     response_id: string;
     exam_id: string;
     phase: "waiting" | "exam";
+    camera: boolean;
     answered?: number;
     total?: number;
     time_left?: number;
-    camera?: boolean;
     fullscreen?: boolean;
     alert_count?: number;
     alerts?: string[];
     frame?: string;
-}): Promise<{ room: CandidateRoom | null; watched: boolean } | null> {
+    answers?: { viewer_id: string; conn_id: string; sdp: string }[];
+}): Promise<ExamLiveReply | null> {
     try {
         const res = await candidateFetch(url("candidate/exam/live"), {
             method: "POST",
@@ -1262,6 +1262,10 @@ export async function sendExamLive(data: {
         return res.ok ? await res.json() : null;
     } catch { return null; }
 }
+
+/** Connexion du candidat par le lien personnel de sa convocation. */
+export const openExamLink = (token: string) =>
+    apiJson<CandidateLoginResult>(`candidate/exam-link/${encodeURIComponent(token)}`, "POST");
 
 export async function candidateMe(): Promise<CandidateDossier> {
     const res = await candidateFetch(url("candidate/me"));

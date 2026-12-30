@@ -66,6 +66,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const checkProtectedRoutes = (role: string | null, currentPath: string) => {
         if (
             currentPath.startsWith("/examen/") ||
+            currentPath.startsWith("/surveillance/") ||
+            currentPath.startsWith("/epreuve/") ||
             currentPath.startsWith("/demande-certification") ||
             currentPath.startsWith("/candidat")
         ) {
@@ -87,8 +89,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             router.push("/correcteur");
         } else if (role === "COMITE" && !currentPath.startsWith("/comite")) {
             router.push("/comite");
-        } else if (role === "SURVEILLANT" && !currentPath.startsWith("/surveillant")) {
-            router.push("/surveillant");
         }
     };
 

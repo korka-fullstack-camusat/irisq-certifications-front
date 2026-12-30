@@ -61,7 +61,7 @@ export function ConfirmModal({ title, text, confirmLabel, danger, busy, error, o
 
 const ROOM_BADGES: Record<RoomStatus, { label: string; bg: string; color: string }> = {
     planned: { label: "Prévue", bg: "#fff8e1", color: "#b26a00" },
-    open: { label: "En cours", bg: "#e8f5e9", color: "#2e7d32" },
+    open: { label: "Ouverte", bg: "#e8f5e9", color: "#2e7d32" },
     closed: { label: "Terminée", bg: "#f3f4f6", color: "#6b7280" },
 };
 

@@ -12,7 +12,7 @@ import {
 import RichTextEditor from "@/components/RichTextEditor";
 import {
   API_URL, qcmSelected, qcmToggle, fetchExams, createExam, uploadFiles, publishExam,
-  reparseExam, deleteExam, updateExam, fetchCertifications, fetchExamCandidates, type ExamCandidate,
+  reparseExam, deleteExam, updateExam, fetchCertifications, fetchExamCandidates, fetchSurveillants, type ExamCandidate, type Surveillant,
 } from "@/lib/api";
 
 /** Résout un chemin relatif /api/files/... en URL absolue vers le backend. */
@@ -70,6 +70,12 @@ export default function ExamensPage() {
   const [publishSelected, setPublishSelected] = useState<Set<string>>(new Set());
   const [publishLoadingCandidates, setPublishLoadingCandidates] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [surveillants, setSurveillants] = useState<Surveillant[]>([]);
+  const [publishSurveillants, setPublishSurveillants] = useState<string[]>([]);
+  const [publishDate, setPublishDate] = useState("");
+  // Une copie déjà remise ou une session déjà prévue : pas de nouvelle convocation
+  const publishAvailable = publishCandidates.filter(c => !c.submitted && !c.in_session);
   const [reparsingId, setReparsingId]         = useState<string | null>(null);
   const [deletingId, setDeletingId]           = useState<string | null>(null);
 
@@ -211,10 +217,14 @@ export default function ExamensPage() {
     setPublishLoadingCandidates(true);
     setPublishCandidates([]);
     setPublishSelected(new Set());
+    setPublishSurveillants([]);
+    setPublishDate("");
+    setPublishError(null);
+    fetchSurveillants().then(l => setSurveillants(l.filter(s => s.is_active))).catch(() => setSurveillants([]));
     try {
       const list = await fetchExamCandidates(id);
       setPublishCandidates(list);
-      setPublishSelected(new Set(list.map(c => c.response_id)));
+      setPublishSelected(new Set(list.filter(c => !c.submitted && !c.in_session).map(c => c.response_id)));
     } catch {
       setPublishCandidates([]);
     } finally {
@@ -232,14 +242,21 @@ export default function ExamensPage() {
 
   const handleConfirmPublish = async () => {
     if (!publishModal) return;
+    setPublishError(null);
     setIsPublishing(true);
     setPublishingId(publishModal.examId);
     try {
-      const result = await publishExam(publishModal.examId, Array.from(publishSelected));
+      const result = await publishExam(publishModal.examId, {
+        selected_response_ids: Array.from(publishSelected),
+        surveillant_ids: publishSurveillants,
+        scheduled_at: publishSurveillants.length ? new Date(publishDate).toISOString() : null,
+      });
       setPublishModal(null);
-      alert(`Succès ! ${result.notified_candidates_count} candidat(s) ont reçu le lien d'examen.`);
-    } catch {
-      alert("Erreur lors de la publication de l'examen.");
+      alert(publishSurveillants.length
+        ? `Session créée. Les e-mails partent à ${result.notified_candidates_count} candidat(s) et ${publishSurveillants.length} surveillant(s).`
+        : `Succès ! ${result.notified_candidates_count} candidat(s) ont reçu le lien d'examen.`);
+    } catch (e) {
+      setPublishError(e instanceof Error ? e.message : "Erreur lors du lancement de l'examen.");
     } finally {
       setIsPublishing(false);
       setPublishingId(null);
@@ -491,7 +508,7 @@ export default function ExamensPage() {
                     onMouseLeave={e => (e.currentTarget.style.backgroundColor = "transparent")}
                   >
                     {publishingId === exam._id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                    <span className="hidden sm:inline">Publier</span>
+                    <span className="hidden sm:inline">Lancer</span>
                   </button>
                   <button
                     type="button"
@@ -1245,7 +1262,7 @@ export default function ExamensPage() {
                     <Send className="h-4 w-4 text-white" />
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-white">Publier l&apos;examen</h2>
+                    <h2 className="text-sm font-bold text-white">Lancer l&apos;examen</h2>
                     <p className="text-[11px] text-white/60 mt-0.5 truncate max-w-[220px]">{publishModal.certification}</p>
                   </div>
                 </div>
@@ -1257,9 +1274,9 @@ export default function ExamensPage() {
               </div>
 
               {/* Body */}
-              <div className="p-5">
+              <div className="p-5 max-h-[65vh] overflow-y-auto">
                 <p className="text-xs text-gray-500 mb-3 leading-relaxed">
-                  Sélectionnez les candidats validés qui recevront le lien d&apos;accès à l&apos;examen par email.
+                  Choisissez les candidats, puis le ou les surveillants. Chacun reçoit un e-mail avec son rôle et son lien.
                 </p>
 
                 {publishLoadingCandidates ? (
@@ -1282,20 +1299,20 @@ export default function ExamensPage() {
                       </span>
                       <button
                         onClick={() => {
-                          if (publishSelected.size === publishCandidates.length)
+                          if (publishSelected.size === publishAvailable.length)
                             setPublishSelected(new Set());
                           else
-                            setPublishSelected(new Set(publishCandidates.map(c => c.response_id)));
+                            setPublishSelected(new Set(publishAvailable.map(c => c.response_id)));
                         }}
                         className="text-xs font-semibold underline"
                         style={{ color: "#1a237e" }}
                       >
-                        {publishSelected.size === publishCandidates.length ? "Tout désélectionner" : "Tout sélectionner"}
+                        {publishSelected.size === publishAvailable.length ? "Tout désélectionner" : "Tout sélectionner"}
                       </button>
                     </div>
 
                     {/* Liste candidats */}
-                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                       {publishCandidates.map(c => {
                         const checked = publishSelected.has(c.response_id);
                         return (
@@ -1310,15 +1327,51 @@ export default function ExamensPage() {
                             <input
                               type="checkbox"
                               checked={checked}
+                              disabled={c.submitted || c.in_session}
                               onChange={() => togglePublishCandidate(c.response_id)}
                               className="accent-[#1a237e] h-4 w-4 shrink-0"
                             />
                             <div className="flex-1 min-w-0">
                               <p className="text-sm font-bold text-gray-800 font-mono">{c.public_id}</p>
+                              {(c.submitted || c.in_session) && (
+                                <p className="text-[11px] text-gray-500">{c.submitted ? "Copie déjà remise" : "Déjà dans une session"}</p>
+                              )}
                             </div>
                           </label>
                         );
                       })}
+                    </div>
+
+                    <div className="mt-4 pt-4 border-t border-gray-100">
+                      <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 px-1">Surveillant(s)</p>
+                      {surveillants.length === 0 ? (
+                        <p className="text-xs text-gray-500 px-1">
+                          Aucun surveillant actif. <a href="/evaluateur/surveillants" className="font-semibold underline" style={{ color: "#1a237e" }}>Créer un surveillant</a>
+                        </p>
+                      ) : (
+                        <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                          {surveillants.map(s => (
+                            <label key={s.id} className="flex items-center gap-3 px-3 py-2 rounded-xl border border-gray-100 cursor-pointer hover:bg-gray-50">
+                              <input
+                                type="checkbox" className="accent-[#1a237e] h-4 w-4 shrink-0"
+                                checked={publishSurveillants.includes(s.id)}
+                                onChange={() => setPublishSurveillants(p => p.includes(s.id) ? p.filter(i => i !== s.id) : [...p, s.id])}
+                              />
+                              <span className="text-sm font-semibold text-gray-800 truncate">{s.full_name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {publishSurveillants.length > 0 ? (
+                        <label className="block mt-3 px-1">
+                          <span className="block text-xs font-bold text-gray-500 mb-1">Date et heure de l&apos;examen</span>
+                          <input type="datetime-local" value={publishDate} onChange={e => setPublishDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm text-gray-800 outline-none focus:border-[#1a237e]" />
+                        </label>
+                      ) : (
+                        <p className="text-xs mt-2 px-1" style={{ color: "#b26a00" }}>
+                          Sans surveillant, les candidats passent l&apos;examen librement, sans surveillance en direct.
+                        </p>
+                      )}
                     </div>
                   </>
                 )}
@@ -1327,7 +1380,9 @@ export default function ExamensPage() {
               {/* Footer */}
               <div className="px-5 py-4 border-t border-gray-100 flex items-center justify-between gap-3" style={{ backgroundColor: "#f4f6f9" }}>
                 <span className="text-xs text-gray-400">
-                  {publishSelected.size} / {publishCandidates.length} sélectionné(s)
+                  {publishError
+                    ? <span role="alert" className="font-semibold" style={{ color: "#c62828" }}>{publishError}</span>
+                    : <>{publishSelected.size} candidat(s), {publishSurveillants.length} surveillant(s)</>}
                 </span>
                 <div className="flex gap-2">
                   <button
@@ -1339,7 +1394,7 @@ export default function ExamensPage() {
                   </button>
                   <button
                     onClick={handleConfirmPublish}
-                    disabled={isPublishing || publishSelected.size === 0}
+                    disabled={isPublishing || publishSelected.size === 0 || (publishSurveillants.length > 0 && !publishDate)}
                     className="inline-flex items-center gap-2 px-5 py-2 text-white rounded-xl text-sm font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ backgroundColor: "#1a237e" }}
                   >
