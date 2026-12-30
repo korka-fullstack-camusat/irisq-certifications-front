@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { fetchForms, fetchFormById, createForm, submitResponse, uploadFiles, fetchSessions, checkSessionEligibility, checkEmailEligibility, fetchFormations, type Session } from "@/lib/api";
+import { extractNorm, getEligibleCertifications, requiresExperienceProof } from "@/lib/certifications";
 
 const CERTIFICATIONS_FALLBACK = [
     "Junior Implementor ISO/IEC17025:2017",
@@ -26,24 +27,6 @@ const CERTIFICATIONS_FALLBACK = [
     "Implementor ISO 45001:2018",
     "Lead Implementor ISO 45001:2018",
 ];
-
-// ── Filtering logic based on years of experience ────────────────────────────
-// < 2 ans  → Junior only
-// 2 – 5 ans → Implementor only
-// > 5 ans  → all
-function getEligibleCertifications(yearsStr: string, all: string[]): string[] {
-    const n = Number(yearsStr);
-    if (!Number.isFinite(n) || n < 0 || yearsStr.trim() === "") return all;
-    if (n < 2) return all.filter(c => c.startsWith("Junior"));
-    if (n < 5) return all.filter(c => c.startsWith("Junior") || c.startsWith("Implementor"));
-    return all;
-}
-
-/** Extrait la norme ISO d'un libellé de certification (ex: "9001", "17025"). */
-function extractNorm(cert: string): string {
-    const m = cert.match(/(17025|9001|14001|45001)/);
-    return m ? m[1] : cert;
-}
 
 const FORM_TITLE = "Fiche de demande - IRISQ CERTIFICATION";
 
@@ -309,11 +292,31 @@ export default function DemandeCertificationPage() {
         return ok;
     };
 
+    // Formations actives du dashboard : relues à l'ouverture, à l'étape 2 et au
+    // retour sur l'onglet, pour refléter les ajouts et modifications récents.
     useEffect(() => {
-        fetchFormations(true)
-            .then(data => { if (data.length > 0) setAllCertifications(data.map(f => f.title)); })
-            .catch(() => {});
+        if (step > 2) return;
+        let cancelled = false;
+        const refresh = () => {
+            if (document.visibilityState !== "visible") return;
+            fetchFormations(true)
+                .then(data => {
+                    if (cancelled) return;
+                    const titles = data.map(f => f.title);
+                    setAllCertifications(titles);
+                    setCertifications(prev => prev.filter(c => titles.includes(c)));
+                })
+                .catch(() => {});
+        };
+        refresh();
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            cancelled = true;
+            document.removeEventListener("visibilitychange", refresh);
+        };
+    }, [step]);
 
+    useEffect(() => {
         const sessionsPromise = fetchSessions()
             .then(sess => setSessions(sess.filter((s: any) => s.status === "active")))
             .catch(() => {})
@@ -554,8 +557,7 @@ export default function DemandeCertificationPage() {
         if (s === 2) return !validators.anneesExperience(anneesExperience) && certifications.length > 0 && (sessions.length === 0 || sessionId !== "");
         if (s === 3) return examMode !== "" && examType !== "";
         if (s === 4) {
-            const isJunior = certifications.every(c => c.startsWith("Junior"));
-            const justifOk = isJunior || justificatifExp.length > 0;
+            const justifOk = !requiresExperienceProof(certifications, anneesExperience) || justificatifExp.length > 0;
             const baseOk = cvFile !== null && pieceIdentite !== null && justifOk && diplomes.length > 0;
             // Attestation de formation obligatoire pour un examen direct.
             if (examType === "direct" && !attestationFormation) return false;
@@ -1112,6 +1114,11 @@ export default function DemandeCertificationPage() {
                                                         ? "Certifications disponibles selon votre expérience :"
                                                         : "Saisissez d'abord vos années d'expérience pour voir les certifications disponibles."}
                                                 </p>
+                                                {eligible.length === 0 && (
+                                                    <p className="text-sm mb-3" style={{ color: "#b45309" }}>
+                                                        Aucune certification disponible pour le moment.
+                                                    </p>
+                                                )}
                                                 {/* Counter badge */}
                                                 <div className="flex items-center justify-between mb-3">
                                                     <span className="text-xs text-gray-400">
@@ -1387,7 +1394,7 @@ export default function DemandeCertificationPage() {
                                         </div>
 
                                         {/* Zone de dépôt Justificatif Expérience — masqué pour les Junior */}
-                                        {!certifications.every(c => c.startsWith("Junior")) && (
+                                        {requiresExperienceProof(certifications, anneesExperience) && (
                                             <div className="mb-6">
                                                 <p className="text-sm font-bold text-[#1a237e] mb-2">
                                                     3. Justificatif d&apos;expérience (Système Management / Labo) <span className="text-[#c62828]">*</span>
@@ -1616,7 +1623,7 @@ export default function DemandeCertificationPage() {
                                                 ["Email", email],
                                                 ["CV", cvFile ? "Uploadé" : "Manquant"],
                                                 ["Pièce Identité", pieceIdentite ? "Uploadé" : "Manquant"],
-                                                ...(!certifications.every(c => c.startsWith("Junior")) ? [["Justificatif Expérience", justificatifExp.length > 0 ? `${justificatifExp.length} fichier(s) uploadé(s)` : "Manquant"]] : []),
+                                                ...(requiresExperienceProof(certifications, anneesExperience) ? [["Justificatif Expérience", justificatifExp.length > 0 ? `${justificatifExp.length} fichier(s) uploadé(s)` : "Manquant"]] : []),
                                                 ["Diplômes", diplomes.length > 0 ? `${diplomes.length} fichier(s) uploadé(s)` : "Manquant"],
                                                 ["Attestation formation", attestationFormation ? "Uploadé" : (examType === "direct" ? "Manquant" : "Non fourni")],
                                             ].map(([k, v]) => (
