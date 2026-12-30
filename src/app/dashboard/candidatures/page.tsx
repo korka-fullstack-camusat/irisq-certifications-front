@@ -25,12 +25,14 @@ import {
     BookOpen,
     GraduationCap,
     ListFilter,
+    Trash2,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 import {
     fetchMultiCandidatures,
     fetchSessions,
+    deleteResponse,
     downloadSessionDossiersZip,
     type MultiCandidatureEntry,
     type MultiCandidatureDossier,
@@ -43,6 +45,8 @@ import { Pagination } from "@/components/Pagination";
 
 type ModeTab     = "all" | "online" | "onsite";
 type ExamTypeTab = "all" | "direct" | "after_formation";
+
+type DeleteTarget = { entry: MultiCandidatureEntry; dossier: MultiCandidatureDossier };
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -132,19 +136,121 @@ function ExamTypeBadge({ dossier }: { dossier: MultiCandidatureDossier }) {
     return null;
 }
 
+// ── Suppression ────────────────────────────────────────────────────────────
+
+function DeleteButton({ dossier, onClick }: { dossier: MultiCandidatureDossier; onClick: () => void }) {
+    // Même règle que l'API : une copie d'examen soumise est conservée, sauf dossier rejeté.
+    const locked = dossier.status !== "rejected"
+        && (dossier.exam_status === "submitted" || dossier.exam_status === "graded");
+    const label = locked
+        ? "Suppression impossible : ce candidat a déjà passé l'examen"
+        : "Supprimer la candidature";
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            disabled={locked}
+            title={label}
+            aria-label={label}
+            className="absolute top-2 right-2 sm:static h-10 w-10 shrink-0 rounded-xl flex items-center justify-center bg-white border border-gray-100 text-gray-400 shadow-sm transition-colors enabled:hover:text-[#c62828] enabled:hover:border-red-200 enabled:hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+            <Trash2 className="h-4 w-4" />
+        </button>
+    );
+}
+
+function DeleteModal({ target, deleting, error, onCancel, onConfirm }: {
+    target: DeleteTarget;
+    deleting: boolean;
+    error: string | null;
+    onCancel: () => void;
+    onConfirm: () => void;
+}) {
+    const { entry, dossier } = target;
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !deleting) onCancel(); };
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, [deleting, onCancel]);
+
+    return (
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+            onClick={() => { if (!deleting) onCancel(); }}
+        >
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="delete-candidature-title"
+                className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+                onClick={e => e.stopPropagation()}
+            >
+                <div className="px-6 py-4 flex items-center gap-2" style={{ backgroundColor: "#c62828" }}>
+                    <Trash2 className="h-4 w-4 text-white/80" />
+                    <span id="delete-candidature-title" className="text-sm font-bold uppercase tracking-widest text-white">
+                        Supprimer la candidature
+                    </span>
+                </div>
+                <div className="p-6 space-y-4">
+                    <div className="text-sm text-gray-700 space-y-1">
+                        <p>Vous allez supprimer la candidature de <strong>{entry.name || entry.email}</strong> :</p>
+                        <p className="font-bold" style={{ color: "#1a237e" }}>{dossier.certification || "Certification inconnue"}</p>
+                        {dossier.public_id && <p className="font-mono text-xs text-gray-500">{dossier.public_id}</p>}
+                    </div>
+                    {dossier.status === "approved" && (
+                        <div className="p-3 rounded-xl text-xs" style={{ backgroundColor: "#fff8e1", color: "#b26a00", border: "1px solid #ffe0b2" }}>
+                            <strong>Attention :</strong> cette candidature est déjà validée.
+                        </div>
+                    )}
+                    <div className="p-3 rounded-xl text-xs" style={{ backgroundColor: "#ffebee", color: "#c62828", border: "1px solid #ffcdd2" }}>
+                        <strong>Action irréversible.</strong>{" "}
+                        {entry.dossiers.length > 1
+                            ? "Seule cette demande sera supprimée ; les autres demandes du candidat sont conservées."
+                            : "Le candidat n'aura plus accès à son espace avec ce dossier."}
+                        {" "}Il ne sera pas prévenu par e-mail.
+                    </div>
+                    {error && <p role="alert" className="text-sm font-medium text-[#c62828]">{error}</p>}
+                    <div className="flex gap-3">
+                        <button
+                            type="button"
+                            autoFocus
+                            onClick={onCancel}
+                            disabled={deleting}
+                            className="flex-1 py-2.5 rounded-xl text-sm font-bold border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                        >
+                            Annuler
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onConfirm}
+                            disabled={deleting}
+                            className="flex-1 py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                            style={{ backgroundColor: "#c62828" }}
+                        >
+                            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                            {deleting ? "Suppression…" : "Oui, supprimer"}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 // ── Dossier sub-row (inside a multi-folder) ────────────────────────────────
 
-function DossierSubRow({ dossier }: { dossier: MultiCandidatureDossier }) {
+function DossierSubRow({ dossier, onDelete }: { dossier: MultiCandidatureDossier; onDelete: (d: MultiCandidatureDossier) => void }) {
     const docState = validationState(dossier);
     const color = certColor(dossier.certification || "");
     const certLabel = dossier.certification || "Certification inconnue";
     const mode = getDossierMode(dossier);
 
     return (
-        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="relative flex items-center gap-2">
             <Link
                 href={`/dashboard/candidatures/${dossier._id}?from=candidatures`}
-                className="group flex items-center gap-4 p-4 rounded-2xl bg-white border border-gray-100 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all"
+                className="group flex-1 min-w-0 flex items-center gap-4 p-4 rounded-2xl bg-white border border-gray-100 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all"
             >
                 <div
                     className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 text-white text-sm font-black"
@@ -207,23 +313,24 @@ function DossierSubRow({ dossier }: { dossier: MultiCandidatureDossier }) {
                 <StatusBadge status={dossier.status} />
                 <ChevronRight className="h-5 w-5 text-gray-300 group-hover:text-indigo-500 transition-colors shrink-0" />
             </Link>
+            <DeleteButton dossier={dossier} onClick={() => onDelete(dossier)} />
         </motion.div>
     );
 }
 
 // ── Single dossier card (candidate with exactly 1 application) ────────────
 
-function SingleDossierCard({ entry }: { entry: MultiCandidatureEntry }) {
+function SingleDossierCard({ entry, onDelete }: { entry: MultiCandidatureEntry; onDelete: (t: DeleteTarget) => void }) {
     const dossier = entry.dossiers[0];
     const docState = validationState(dossier);
     const mode = getDossierMode(dossier);
     const certLabel = dossier.certification || "Certification inconnue";
 
     return (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="relative flex items-center gap-2">
             <Link
                 href={`/dashboard/candidatures/${dossier._id}?from=candidatures`}
-                className="group flex items-center gap-4 p-4 rounded-2xl bg-white border border-gray-100 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all"
+                className="group flex-1 min-w-0 flex items-center gap-4 p-4 rounded-2xl bg-white border border-gray-100 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all"
             >
                 {/* Avatar initiales nom */}
                 <div
@@ -296,13 +403,14 @@ function SingleDossierCard({ entry }: { entry: MultiCandidatureEntry }) {
                 <StatusBadge status={dossier.status} />
                 <ChevronRight className="h-5 w-5 text-gray-300 group-hover:text-indigo-500 transition-colors shrink-0" />
             </Link>
+            <DeleteButton dossier={dossier} onClick={() => onDelete({ entry, dossier })} />
         </motion.div>
     );
 }
 
 // ── Multi dossier folder (candidate with 2+ applications) ─────────────────
 
-function MultiDossierFolder({ entry }: { entry: MultiCandidatureEntry }) {
+function MultiDossierFolder({ entry, onDelete }: { entry: MultiCandidatureEntry; onDelete: (t: DeleteTarget) => void }) {
     const [open, setOpen] = useState(true);
     const publicId = entry.dossiers[0]?.public_id;
 
@@ -370,7 +478,7 @@ function MultiDossierFolder({ entry }: { entry: MultiCandidatureEntry }) {
                                 style={{ pointerEvents: "none" }}
                             />
                             {entry.dossiers.map(d => (
-                                <DossierSubRow key={d._id} dossier={d} />
+                                <DossierSubRow key={d._id} dossier={d} onDelete={dossier => onDelete({ entry, dossier })} />
                             ))}
                         </div>
                     </motion.div>
@@ -382,9 +490,9 @@ function MultiDossierFolder({ entry }: { entry: MultiCandidatureEntry }) {
 
 // ── Unified card: dispatch single vs multi ─────────────────────────────────
 
-function CandidatureCard({ entry }: { entry: MultiCandidatureEntry }) {
-    if (entry.dossiers.length === 1) return <SingleDossierCard entry={entry} />;
-    return <MultiDossierFolder entry={entry} />;
+function CandidatureCard({ entry, onDelete }: { entry: MultiCandidatureEntry; onDelete: (t: DeleteTarget) => void }) {
+    if (entry.dossiers.length === 1) return <SingleDossierCard entry={entry} onDelete={onDelete} />;
+    return <MultiDossierFolder entry={entry} onDelete={onDelete} />;
 }
 
 // ── Page ───────────────────────────────────────────────────────────────────
@@ -407,6 +515,9 @@ function CandidaturesInner() {
     const [filterOpen, setFilterOpen] = useState(false);
     const [page, setPage] = useState(1);
     const filterRef = useRef<HTMLDivElement>(null);
+    const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
 
     useEffect(() => {
         if (!isLoading && (!user || user.role !== "RH")) {
@@ -469,6 +580,33 @@ function CandidaturesInner() {
         const start = (page - 1) * PAGE_SIZE;
         return filtered.slice(start, start + PAGE_SIZE);
     }, [filtered, page]);
+
+    // Après une suppression, revenir à la dernière page encore remplie
+    useEffect(() => {
+        const last = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+        setPage(p => Math.min(p, last));
+    }, [filtered.length]);
+
+    async function handleDelete() {
+        if (!deleteTarget || deleting) return;
+        const id = deleteTarget.dossier._id;
+        setDeleting(true);
+        setDeleteError(null);
+        try {
+            await deleteResponse(id);
+            setEntries(prev => prev
+                .map(e => {
+                    const dossiers = e.dossiers.filter(d => d._id !== id);
+                    return dossiers.length === e.dossiers.length ? e : { ...e, dossiers, candidatures_count: dossiers.length };
+                })
+                .filter(e => e.dossiers.length > 0));
+            setDeleteTarget(null);
+        } catch (e) {
+            setDeleteError(e instanceof Error ? e.message : "Erreur lors de la suppression.");
+        } finally {
+            setDeleting(false);
+        }
+    }
 
     async function handleExport() {
         if (!selectedSession || exporting) return;
@@ -735,6 +873,7 @@ function CandidaturesInner() {
                         <CandidatureCard
                             key={`${entry.email}-${entry.session_id}-${i}`}
                             entry={entry}
+                            onDelete={t => { setDeleteError(null); setDeleteTarget(t); }}
                         />
                     ))}
                     {filtered.length > 0 && (
@@ -748,6 +887,16 @@ function CandidaturesInner() {
                         </div>
                     )}
                 </div>
+            )}
+
+            {deleteTarget && (
+                <DeleteModal
+                    target={deleteTarget}
+                    deleting={deleting}
+                    error={deleteError}
+                    onCancel={() => setDeleteTarget(null)}
+                    onConfirm={handleDelete}
+                />
             )}
         </div>
     );

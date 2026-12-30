@@ -275,7 +275,7 @@ export async function deleteResponse(responseId: string): Promise<{ status: stri
     });
     if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || "Failed to delete candidature");
+        throw new Error(err.detail || "La suppression a échoué. Réessayez.");
     }
     return res.json();
 }
