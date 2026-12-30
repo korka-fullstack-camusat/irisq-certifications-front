@@ -87,6 +87,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             router.push("/correcteur");
         } else if (role === "COMITE" && !currentPath.startsWith("/comite")) {
             router.push("/comite");
+        } else if (role === "SURVEILLANT" && !currentPath.startsWith("/surveillant")) {
+            router.push("/surveillant");
         }
     };
 

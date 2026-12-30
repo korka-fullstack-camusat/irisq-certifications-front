@@ -57,6 +57,7 @@ const ROLE_LABELS: Record<string, string> = {
     RH: "Admin RH",
     EVALUATEUR: "Évaluateur",
     CORRECTEUR: "Correcteur",
+    SURVEILLANT: "Surveillant",
 };
 
 // ─────────────────────────────────────────────────

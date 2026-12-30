@@ -10,7 +10,7 @@ import {
     ChevronRight, Send, X, Trophy,
 } from "lucide-react";
 import { useCandidate } from "@/lib/candidate-context";
-import { API_URL, qcmSelected, qcmToggle, fetchCandidateExam, fetchCandidateExams, ensureExamContent, uploadFiles, submitExamWithAntiCheat, notifyExamStart, type CandidateExam, type CandidateDossier } from "@/lib/api";
+import { API_URL, qcmSelected, qcmToggle, fetchCandidateExam, fetchCandidateExams, ensureExamContent, uploadFiles, submitExamWithAntiCheat, notifyExamStart, sendExamLive, type CandidateExam, type CandidateDossier } from "@/lib/api";
 import RichTextEditor from "@/components/RichTextEditor";
 
 
@@ -162,13 +162,13 @@ export default function CandidatExamenPage() {
             // DOCX → afficher le spinner le temps de la conversion HTML
             setIsReparsing(true);
             ensureExamContent(exam._id)
-                .then(updated => { if (updated) setExam(updated); })
+                .then(updated => { if (updated) setExam(prev => ({ ...updated, room: prev?.room })); })
                 .catch(() => {})
                 .finally(() => setIsReparsing(false));
         } else {
             // PDF / autre → l'iframe affiche le fichier directement ; re-parse en arrière-plan
             ensureExamContent(exam._id)
-                .then(updated => { if (updated) setExam(updated); })
+                .then(updated => { if (updated) setExam(prev => ({ ...updated, room: prev?.room })); })
                 .catch(() => {});
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -223,6 +223,62 @@ export default function CandidatExamenPage() {
             .finally(() => setExamLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [examKey, phase]);
+
+    // ── Salle surveillée : attente de l'ouverture, puis suivi en direct ─────
+    const liveRef = useRef({ answered: 0, total: 0, timeLeft: 0, camera: false, fullscreen: false, alerts: [] as string[] });
+    const roomStatus = exam?.room?.status;
+    useEffect(() => {
+        const examId = exam?._id;
+        const responseId = dossier?._id;
+        if (!examId || !responseId || (phase !== "info" && phase !== "exam" && phase !== "review")) return;
+        const composing = phase !== "info";
+        // Examen commencé sans salle : le candidat n'a pas été prévenu, on n'envoie rien
+        if (composing && !roomStatus) return;
+        let stopped = false;
+        let busy = false;
+        let watched = false;
+
+        const grabFrame = (): string | undefined => {
+            const video = videoRef.current;
+            if (!video || !video.videoWidth) return undefined;
+            const canvas = document.createElement("canvas");
+            canvas.width = 320;
+            canvas.height = Math.round(320 * video.videoHeight / video.videoWidth);
+            canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL("image/jpeg", 0.5);
+        };
+
+        const beat = async () => {
+            if (busy) return;
+            busy = true;
+            const l = liveRef.current;
+            const res = await sendExamLive({
+                response_id: responseId,
+                exam_id: examId,
+                ...(composing ? {
+                    phase: "exam" as const,
+                    answered: l.answered, total: l.total, time_left: l.timeLeft,
+                    camera: l.camera, fullscreen: l.fullscreen,
+                    alert_count: l.alerts.length, alerts: l.alerts.slice(-10),
+                    frame: watched && l.camera ? grabFrame() : undefined,
+                } : { phase: "waiting" as const }),
+            });
+            busy = false;
+            if (stopped || !res) return;
+            watched = res.watched;
+            // En attente : la salle vient d'être créée, ouverte ou fermée → recharger le sujet
+            if (!composing && res.room?.status !== roomStatus) {
+                const list = await fetchCandidateExams();
+                const updated = list.find(e => e._id === examId);
+                if (stopped || !updated) return;
+                setAllExams(list);
+                setExam(updated);
+            }
+        };
+        beat();
+        const id = setInterval(beat, composing ? 4000 : 6000);
+        return () => { stopped = true; clearInterval(id); };
+    }, [phase, exam?._id, roomStatus, dossier?._id]);
 
     // Clock for countdown to exam start
     useEffect(() => {
@@ -360,6 +416,7 @@ export default function CandidatExamenPage() {
     // ── Start exam ──────────────────────────────────────────────────────────
     const startExam = async () => {
         if (!dossier?.exam_token || !exam) return;
+        if (exam.room && exam.room.status !== "open") return;
 
         // Copie déjà soumise → on n'autorise pas un second démarrage
         if (dossier?.exam_status === "submitted" || dossier?.exam_status === "graded") return;
@@ -944,7 +1001,8 @@ export default function CandidatExamenPage() {
         ? new Date(deadline + "T23:59:59").getTime() < now
         : false;
 
-    const canStart = hasToken && !examExpired;
+    const roomLocked = !!exam.room && exam.room.status !== "open";
+    const canStart = hasToken && !examExpired && !roomLocked;
 
     // ── Deadline dépassée ───────────────────────────────────────────────────
     if (examExpired) {
@@ -1054,6 +1112,7 @@ export default function CandidatExamenPage() {
                                     <li>Toute sortie du plein écran ou changement d&apos;onglet sera enregistré.</li>
                                     <li>Le rechargement de la page entraîne le verrouillage immédiat de votre accès.</li>
                                     <li>Le compte à rebours ne peut pas être mis en pause.</li>
+                                    {exam.room && <li>Pendant l&apos;examen, un surveillant voit votre webcam et votre avancement en direct.</li>}
                                     <li>Assurez-vous d&apos;avoir une connexion internet stable avant de commencer.</li>
                                 </ul>
                             </div>
@@ -1068,6 +1127,28 @@ export default function CandidatExamenPage() {
                                 <button disabled className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold text-white opacity-50 cursor-not-allowed" style={{ backgroundColor: "#c62828" }}>
                                     <Lock className="h-4 w-4" />Date limite dépassée
                                 </button>
+                            )}
+                            {hasToken && !examExpired && roomLocked && (
+                                <div role="status" className="flex items-start gap-3 p-4 rounded-xl border" style={{ backgroundColor: "#e8eaf6", borderColor: "#c5cae9", color: "#1a237e" }}>
+                                    {exam.room?.status === "planned"
+                                        ? <Loader2 className="h-4 w-4 shrink-0 mt-0.5 animate-spin" />
+                                        : <Lock className="h-4 w-4 shrink-0 mt-0.5" />}
+                                    <div className="text-xs space-y-1">
+                                        <p className="font-bold">
+                                            {exam.room?.status === "planned"
+                                                ? "La salle d'examen n'est pas encore ouverte"
+                                                : "La salle d'examen est fermée"}
+                                        </p>
+                                        <p>
+                                            {exam.room?.status === "planned"
+                                                ? <>
+                                                    {exam.room.scheduled_at && <>Examen prévu le {new Date(exam.room.scheduled_at).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}. </>}
+                                                    Restez sur cette page : le bouton pour commencer apparaîtra dès que le surveillant lancera la salle.
+                                                </>
+                                                : "Contactez le responsable IRISQ si vous n'avez pas pu passer l'examen."}
+                                        </p>
+                                    </div>
+                                </div>
                             )}
                             {canStart && (
                                 <button onClick={startExam} className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold text-white transition-all hover:-translate-y-0.5" style={{ backgroundColor: "#2e7d32", boxShadow: "0 6px 16px rgba(46,125,50,0.3)" }}>
@@ -1157,6 +1238,7 @@ export default function CandidatExamenPage() {
         : Array.from({ length: freeAnswerCount }, (_, i) => answers[`free_${i}`] || "")
             .filter(v => v !== "" && v !== "<p></p>").length;
     const totalQCount = questions.length > 0 ? questions.length : freeAnswerCount;
+    liveRef.current = { answered: answeredCount, total: totalQCount, timeLeft, camera: isCameraActive, fullscreen: isFullscreen, alerts: cheatAlerts };
 
     // Copie soumise détectée pendant la phase exam (autre appareil ou double soumission)
     const alreadySubmittedMidExam =
